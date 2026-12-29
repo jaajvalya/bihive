@@ -26,7 +26,7 @@ export function Indicators() {
           return (
             <>
               <div className="card filters" style={{ marginBottom: 16 }}>
-                <div className="field" style={{ flex: "0 0 auto" }}><span>Type</span><Toggle label="Type" value={kind} onChange={setKind} options={[{ value: "", label: "All" }, { value: "KPI", label: "KPI" }, { value: "KRI", label: "KRI" }]} /></div>
+                <div className="field type-filter"><span>Type</span><Toggle label="Type" value={kind} onChange={setKind} options={[{ value: "", label: "All" }, { value: "KPI", label: "KPI" }, { value: "KRI", label: "KRI" }]} /></div>
                 <Field label="Status"><Select value={status} onChange={setStatus} empty="Any status" options={[{ value: "on_target", label: "On target" }, { value: "watch", label: "Watch" }, { value: "critical", label: "Critical" }]} /></Field>
                 <Field label="Find"><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, domain or owner" /></Field>
               </div>
