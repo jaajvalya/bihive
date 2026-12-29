@@ -1,0 +1,69 @@
+[build-system]
+requires = ["setuptools>=80"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bihive"
+version = "1.0.0"
+description = "BIHive: governed, AI-assisted business intelligence"
+requires-python = ">=3.13"
+dependencies = [
+  "fastapi>=0.170",
+  "uvicorn[standard]>=0.58",
+  "sqlalchemy>=2.1",
+  "alembic>=1.20",
+  "psycopg[binary]>=3.3",
+  "pydantic>=2.14",
+  "pydantic-settings>=2.16",
+  "httpx>=0.29",
+  "pymongo>=4.20",
+  "pyarrow>=27",
+  "python-pptx>=1.0.2",
+  "xlsxwriter>=3.3",
+  "openpyxl>=3.1.5",
+  "pillow>=13",
+  "argon2-cffi>=25.1",
+  "pyotp>=2.12",
+  "authlib>=1.10",
+  "joserfc>=1.8",
+  "cryptography>=51",
+  "playwright>=1.66",
+  "redis>=8.2",
+  "azure-identity>=1.27",
+  "azure-keyvault-secrets>=4.12",
+  "azure-storage-blob>=12.31",
+  "azure-servicebus>=7.15",
+  "openai>=3.76",
+  "python-multipart>=0.0.37",
+  "jsonschema>=4.26",
+  "tzdata",
+]
+
+[project.optional-dependencies]
+# The sample source runs SQL on DuckDB and pipelines on mongomock.
+sample = ["duckdb>=2.0", "mongomock>=4.3"]
+dev = ["pytest>=9.2", "pytest-cov>=7.1", "ruff>=0.17", "duckdb>=2.0", "mongomock>=4.3"]
+
+[tool.setuptools.packages.find]
+include = ["bihive*"]
+
+[tool.setuptools.package-data]
+bihive = ["static/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["B008", "S101", "E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]
+"bihive/sampledata.py" = ["S311"]
+"migrations/*" = ["S"]

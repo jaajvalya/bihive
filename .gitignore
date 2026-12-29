@@ -1,0 +1,15 @@
+.tools/
+.data/
+.env
+.venv/
+node_modules/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+backend/bihive/static/
+frontend/dist/
+*.tsbuildinfo
+.DS_Store

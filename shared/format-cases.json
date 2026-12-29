@@ -1,0 +1,172 @@
+{
+ "values": [
+  {
+   "value": 0.02279,
+   "unit": "percent",
+   "currency": "USD",
+   "text": "2.3%"
+  },
+  {
+   "value": 0.0017,
+   "unit": "percent",
+   "currency": "USD",
+   "text": "0.17%"
+  },
+  {
+   "value": 0,
+   "unit": "percent",
+   "currency": "USD",
+   "text": "0.0%"
+  },
+  {
+   "value": -0.105,
+   "unit": "percent",
+   "currency": "USD",
+   "text": "-10.5%"
+  },
+  {
+   "value": 1.0,
+   "unit": "percent",
+   "currency": "USD",
+   "text": "100.0%"
+  },
+  {
+   "value": 1234567.8,
+   "unit": "currency",
+   "currency": "USD",
+   "text": "$1.23M"
+  },
+  {
+   "value": 1234567.8,
+   "unit": "currency",
+   "currency": "EUR",
+   "text": "€1.23M"
+  },
+  {
+   "value": -2500000000,
+   "unit": "currency",
+   "currency": "USD",
+   "text": "-$2.50B"
+  },
+  {
+   "value": -2500000000,
+   "unit": "currency",
+   "currency": "EUR",
+   "text": "-€2.50B"
+  },
+  {
+   "value": 950.4,
+   "unit": "currency",
+   "currency": "USD",
+   "text": "$950"
+  },
+  {
+   "value": 950.4,
+   "unit": "currency",
+   "currency": "EUR",
+   "text": "€950"
+  },
+  {
+   "value": 46.04,
+   "unit": "hours",
+   "currency": "USD",
+   "text": "46.0 h"
+  },
+  {
+   "value": 17.25,
+   "unit": "days",
+   "currency": "USD",
+   "text": "17.2 days"
+  },
+  {
+   "value": 0.002,
+   "unit": "ratio",
+   "currency": "USD",
+   "text": "0.0020"
+  },
+  {
+   "value": 0.5613,
+   "unit": "ratio",
+   "currency": "USD",
+   "text": "0.56"
+  },
+  {
+   "value": 689030,
+   "unit": "number",
+   "currency": "USD",
+   "text": "689,030"
+  },
+  {
+   "value": 99.456,
+   "unit": "number",
+   "currency": "USD",
+   "text": "99.46"
+  },
+  {
+   "value": 12,
+   "unit": "number",
+   "currency": "USD",
+   "text": "12"
+  },
+  {
+   "value": 1234.6,
+   "unit": "number",
+   "currency": "USD",
+   "text": "1,235"
+  },
+  {
+   "value": null,
+   "unit": "percent",
+   "currency": "USD",
+   "text": "No value"
+  },
+  {
+   "value": 0.5,
+   "unit": "number",
+   "currency": "USD",
+   "text": "0.50"
+  }
+ ],
+ "dates": [
+  {
+   "value": "2026-01-01",
+   "grain": "month",
+   "text": "Jan 2026"
+  },
+  {
+   "value": "2026-10-01",
+   "grain": "quarter",
+   "text": "Oct to Dec 2026"
+  },
+  {
+   "value": "2026-01-01",
+   "grain": "year",
+   "text": "2026"
+  },
+  {
+   "value": "2026-04-01",
+   "grain": "year",
+   "text": "Year from Apr 2026"
+  },
+  {
+   "value": "2026-12-29",
+   "grain": "day",
+   "text": "29 Dec 2026"
+  },
+  {
+   "value": "2026-12-28",
+   "grain": "week",
+   "text": "28 Dec 2026"
+  },
+  {
+   "value": null,
+   "grain": "day",
+   "text": "No date"
+  },
+  {
+   "value": "not a date",
+   "grain": "day",
+   "text": "not a date"
+  }
+ ]
+}
