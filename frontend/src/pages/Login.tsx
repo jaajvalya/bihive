@@ -35,8 +35,7 @@ export function Login() {
     <main className="login">
       <div className="card stack">
         <div className="brand" style={{ padding: 0 }}>
-          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 3.5h14L31 16l-8 12.5H9L1 16z" fill="#1462D9" /></svg>
-          BIHive
+          <img className="brand-logo" src="/bihive-logo.png" alt="BIHive" />
         </div>
         <h1 style={{ fontSize: 20 }}>Sign in</h1>
         {reason && <div className="note" role="status">{reason}</div>}

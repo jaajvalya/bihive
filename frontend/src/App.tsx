@@ -156,8 +156,7 @@ function Top() {
   return (
     <header className="top">
       <Link to="/" className="brand" aria-label="BIHive home">
-        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 3.5h14L31 16l-8 12.5H9L1 16z" fill="#fff" /></svg>
-        BIHive
+        <img className="brand-logo" src="/bihive-logo.png" alt="BIHive" />
       </Link>
       <div className="top-rest">
         {can("dashboards.view") && <Search />}
