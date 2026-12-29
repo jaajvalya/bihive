@@ -107,24 +107,18 @@ function Shell() {
   return (
     <MeContext.Provider value={data}>
       <a className="skip" href="#main" onClick={() => main.current?.focus()}>Skip to content</a>
+      <Top />
+      {data.preview && <PreviewBanner />}
       <div className="shell">
         <aside className="side">
-          <Link to="/" className="brand" aria-label="BIHive home">
-            <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 3.5h14L31 16l-8 12.5H9L1 16z" fill="#1462D9" /></svg>
-            BIHive
-          </Link>
           <nav aria-label="Main">
             {NAV.filter(([, , need]) => data.permissions.includes(need)).map(([to, name]) => <NavLink key={to} to={to} end={to === "/"}>{name}</NavLink>)}
           </nav>
           <div className="side-foot">{data.settings.logo_text}</div>
         </aside>
-        <div>
-          <Top />
-          {data.preview && <PreviewBanner />}
-          <main id="main" className="main" tabIndex={-1} ref={main} style={{ outline: "none" }}>
-            <Suspense fallback={<Bones height={300} />}><Outlet /></Suspense>
-          </main>
-        </div>
+        <main id="main" className="main" tabIndex={-1} ref={main} style={{ outline: "none" }}>
+          <Suspense fallback={<Bones height={300} />}><Outlet /></Suspense>
+        </main>
       </div>
       <IdleWarning minutes={data.settings.session_idle_minutes} />
     </MeContext.Provider>
@@ -161,23 +155,30 @@ function Top() {
   };
   return (
     <header className="top">
-      {can("dashboards.view") && <Search />}
-      <div className="right">
-        {me.sample_data && <span className="muted" title="These numbers are invented. No Rheem system is connected.">Sample data</span>}
-        <Notices />
-        <Popover label="?" className="round" name="Help" right>
-          {(close) => <Help close={close} />}
-        </Popover>
-        <Popover label={initials(me.name)} className="round me" name={`Account of ${me.name}`} right>
-          {() => (
-            <div style={{ padding: 8, minWidth: 220 }}>
-              <div className="strong">{me.name}</div>
-              <div className="muted small">{me.email}</div>
-              <div className="muted small" style={{ margin: "6px 0 10px" }}>{me.roles.join(", ")}</div>
-              <button type="button" className="btn small block" onClick={leave}>Sign out</button>
-            </div>
-          )}
-        </Popover>
+      <Link to="/" className="brand" aria-label="BIHive home">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 3.5h14L31 16l-8 12.5H9L1 16z" fill="#fff" /></svg>
+        BIHive
+      </Link>
+      <div className="top-rest">
+        {can("dashboards.view") && <Search />}
+        <div className="right">
+          <img className="acl-logo" src="/acl-digital-logo.png" alt="ACL Digital" />
+          {me.sample_data && <span className="sample-data" title="These numbers are invented. No Rheem system is connected.">Sample data</span>}
+          <Notices />
+          <Popover label="?" className="round" name="Help" right>
+            {(close) => <Help close={close} />}
+          </Popover>
+          <Popover label={initials(me.name)} className="round me" name={`Account of ${me.name}`} right>
+            {() => (
+              <div style={{ padding: 8, minWidth: 220 }}>
+                <div className="strong">{me.name}</div>
+                <div className="muted small">{me.email}</div>
+                <div className="muted small" style={{ margin: "6px 0 10px" }}>{me.roles.join(", ")}</div>
+                <button type="button" className="btn small block" onClick={leave}>Sign out</button>
+              </div>
+            )}
+          </Popover>
+        </div>
       </div>
     </header>
   );

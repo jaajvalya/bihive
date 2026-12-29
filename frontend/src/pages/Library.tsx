@@ -29,10 +29,10 @@ export function Library() {
           const shown = data.items.filter((b) => (!domain || b.domain === domain) && (!favourite || b.favourite) && (!text || `${b.name} ${b.description} ${b.owner}`.toLowerCase().includes(text)));
           return (
             <>
-              <div className="card filters" style={{ marginBottom: 16 }}>
+              <div className="card filters" style={{ marginBottom: 12 }}>
                 <Field label="Find"><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, text or owner" /></Field>
                 <Field label="Domain"><Select value={domain} onChange={setDomain} empty="All domains" options={data.domains.filter(Boolean).map((d) => ({ value: d, label: d }))} /></Field>
-                <div className="row" style={{ minHeight: 40 }}><Check checked={favourite} onChange={setFavourite}>Only favourites</Check></div>
+                <div className="row" style={{ minHeight: 36 }}><Check checked={favourite} onChange={setFavourite}>Only favourites</Check></div>
               </div>
               {shown.length ? (
                 <div className="cols three">
@@ -42,7 +42,7 @@ export function Library() {
                         <Link className="strong title" to={`/dashboards/${b.id}${b.published_version ? "" : "?draft=1"}`}>{b.name}</Link>
                         <button type="button" className="icon" aria-pressed={b.favourite} aria-label={`Favourite ${b.name}`} onClick={() => star(b)}>{b.favourite ? "★" : "☆"}</button>
                       </div>
-                      <p className="grow">{b.description || <span className="muted">No description</span>}</p>
+                      <p>{b.description || <span className="muted">No description</span>}</p>
                       <p className="muted small">{b.domain && `${b.domain}. `}{b.owner}, {when(b.updated_at)}</p>
                       {!b.published_version && <span><span className="badge plain">Draft</span></span>}
                     </article>
