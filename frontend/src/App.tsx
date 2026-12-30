@@ -6,6 +6,7 @@ import { api, session } from "./lib/api";
 import { initials, when } from "./lib/format";
 import { MeContext, useCan, useLoad, useMe } from "./lib/hooks";
 import type { Me } from "./lib/types";
+import { AskAura } from "./AskAura";
 import { Home } from "./pages/Home";
 import { Login } from "./pages/Login";
 import { Bones, Dialog, Empty, Popover, Problem, useToast } from "./ui/ui";
@@ -120,6 +121,7 @@ function Shell() {
           <Suspense fallback={<Bones height={300} />}><Outlet /></Suspense>
         </main>
       </div>
+      {data.permissions.includes("reports.request") && <AskAura />}
       <IdleWarning minutes={data.settings.session_idle_minutes} />
     </MeContext.Provider>
   );

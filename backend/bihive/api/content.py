@@ -11,6 +11,7 @@ from sqlalchemy import delete, func, select
 
 from ..ai import insights
 from ..ai.adhoc import ReportForm, read_request, title_for
+from ..ai.aura import answer as aura_answer
 from ..ai.instructions import interpret
 from ..ai.recommend import recommend
 from ..db import utcnow
@@ -616,6 +617,12 @@ def _own_report(actor: Actor, item_id: str) -> ReportRequest:
     if row.user_id != actor.user.id:
         raise NotFound()
     return row
+
+
+@router.post("/aura", dependencies=[Depends(ai_limit)])
+def ask_aura(body: ReadIn, actor: Actor = Depends(requester)):
+    """Answers a question from a governed query. The reply uses only figures that query returned."""
+    return aura_answer(actor.query("adhoc"), body.text)
 
 
 @router.post("/reports/read", dependencies=[Depends(ai_limit)])
