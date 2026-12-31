@@ -1,8 +1,9 @@
 """Connectors, connections, dataset selection and the technical glossary."""
 
 from datetime import datetime
+from typing import Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, File, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
@@ -13,9 +14,10 @@ from ..jobs import enqueue
 from ..models import Connection, Dashboard, DashboardVersion, Dataset, DatasetJoin, UserAccount
 from ..models import Field as FieldRow
 from ..security.secrets import secret_store
-from ..services.definitions import plan_slugs
+from ..services import sources as source_service
+from ..services.definitions import SHEET_TYPES, plan_slugs
 from ..services.sources import record_health, save_secret, select_datasets
-from .common import Actor, check_version, current, find, once, require
+from .common import Actor, check_version, current, find, once, refuse, require
 
 router = APIRouter(tags=["Data sources"])
 admin = require("platform.manage")
@@ -273,6 +275,31 @@ def _reader(actor: Actor = Depends(current)) -> Actor:
 def datasets(actor: Actor = Depends(_reader)):
     rows = actor.db.scalars(select(Dataset).where(Dataset.selected.is_(True)).options(selectinload(Dataset.fields)).order_by(Dataset.label))
     return {"items": [_dataset_out(actor, d) for d in rows]}
+
+
+@router.get("/datasets/export")
+def export_technical(format: Literal["csv", "xlsx", "json"] = "xlsx", template: bool = False, actor: Actor = Depends(require("glossary.view"))):
+    content = source_service.export_technical(actor.db, format, template)
+    name = "technical-glossary-template" if template else "technical-glossary"
+    if not template:
+        actor.audit("dataset.export", object_type="glossary", detail={"format": format})
+    return Response(content, media_type=SHEET_TYPES[format], headers={"Content-Disposition": f'attachment; filename="{name}.{format}"'})
+
+
+def _technical_editor(request: Request, actor: Actor = Depends(current)) -> Actor:
+    if not actor.permissions & {"glossary.edit", "platform.manage"}:
+        refuse(actor.db, actor, request, "glossary.edit")
+    return actor
+
+
+@router.post("/datasets/import")
+async def import_technical(file: UploadFile = File(), save: bool = False, actor: Actor = Depends(_technical_editor)):
+    """Shows row errors first. With save=true, correct rows update the technical glossary."""
+    rows = source_service.read_technical(actor.db, file.filename or "", await file.read(5_000_001), actor.permissions)
+    saved = source_service.apply_technical(actor.db, rows) if save else 0
+    if save:
+        actor.audit("dataset.import", object_type="glossary", object_name=file.filename or "", detail={"saved": saved, "skipped": len(rows) - saved})
+    return {"rows": rows, "created": saved}
 
 
 def _visible_dataset(actor: Actor, item_id: str) -> Dataset:

@@ -14,7 +14,7 @@ from ..errors import AppError, Invalid, SourceUnavailable
 from ..models import Connection, Dataset, Field, GlossaryTerm, TermMapping
 from ..security.rbac import ADMIN
 from ..security.secrets import secret_store
-from .definitions import where_used
+from .definitions import read_sheet, where_used, write_sheet
 from .notify import notify, users_with_role
 
 PERSONAL = re.compile(r"(e_?mail|phone|mobile|first_?name|last_?name|full_?name|(customer|supervisor|employee|operator)[._]?name|address|birth|ssn|passport)", re.I)
@@ -210,3 +210,161 @@ def profile_dataset(db: Session, dataset: Dataset) -> dict:
     dataset.profile = {k: v for k, v in profile.items() if k != "fields"}
     dataset.profiled_at = utcnow()
     return dataset.profile
+
+
+TECHNICAL_SHEET = [
+    "Connection", "Dataset", "Dataset name", "Dataset description", "Dataset sensitivity", "Time field",
+    "Field", "Field name", "Type", "Description", "Unit", "Sensitivity", "Valid values",
+]  # fmt: skip
+SENSITIVITIES = ("public", "internal", "personal", "restricted")
+FIELD_TYPES = ("string", "integer", "number", "date", "datetime", "boolean")
+DATASET_COLUMNS = {"label": 2, "description": 3, "sensitivity": 4, "time_field_path": 5}
+FIELD_COLUMNS = {"label": 7, "data_type": 8, "description": 9, "unit": 10, "sensitivity": 11, "valid_values": 12}
+GOVERNANCE = {"sensitivity"}
+
+
+def _technical_rows(db: Session, template: bool) -> list[list[str]]:
+    datasets = list(db.scalars(select(Dataset).where(Dataset.selected.is_(True)).options(selectinload(Dataset.fields)).order_by(Dataset.label)))
+    connections = {item.id: item.name for item in db.scalars(select(Connection))}
+    rows = []
+    for dataset in datasets:
+        for field in dataset.fields:
+            if field.removed:
+                continue
+            rows.append([
+                connections.get(dataset.connection_id, ""), dataset.path, dataset.label, dataset.description, dataset.sensitivity,
+                dataset.time_field_path or "", field.path, field.label, field.data_type, field.description, field.unit,
+                field.sensitivity, "; ".join(field.valid_values or []),
+            ])  # fmt: skip
+            if template:
+                return rows
+    if rows:
+        return rows
+    return [[
+        "Sample source", "manufacturing.production.daily_output", "Daily output", "Units, hours and waste", "internal",
+        "output_date", "good_units", "Good units", "integer", "Finished units that passed all checks.", "units", "internal", "",
+    ]]  # fmt: skip
+
+
+def export_technical(db: Session, form: str, template: bool = False) -> bytes:
+    return write_sheet(TECHNICAL_SHEET, _technical_rows(db, template), form)
+
+
+def _same(current, wanted: str) -> bool:
+    if isinstance(current, list):
+        return "; ".join(current) == wanted
+    return (current or "") == wanted
+
+
+def read_technical(db: Session, name: str, content: bytes, permissions: set[str]) -> list[dict]:
+    """Checks each row against the selected datasets. Empty cells keep the current value."""
+    steward = "glossary.edit" in permissions
+    admin = "platform.manage" in permissions
+    datasets = list(db.scalars(select(Dataset).where(Dataset.selected.is_(True)).options(selectinload(Dataset.fields))))
+    connections = {item.id: item.name for item in db.scalars(select(Connection))}
+    found = []
+    planned_datasets: dict[str, dict] = {}
+    for number, cells in read_sheet(name, content, TECHNICAL_SHEET):
+        errors = []
+        connection, path, field_path = cells[0], cells[1], cells[6]
+        matches = [item for item in datasets if item.path.lower() == path.lower() and (not connection or connections.get(item.connection_id, "").lower() == connection.lower())]
+        if not path:
+            errors.append("Dataset is required")
+            dataset = None
+        elif not matches:
+            errors.append("No selected dataset matches this connection and path")
+            dataset = None
+        elif len(matches) > 1:
+            errors.append("More than one dataset uses this path. Add the connection name.")
+            dataset = None
+        else:
+            dataset = matches[0]
+        field = None
+        if dataset and field_path:
+            field = next((item for item in dataset.fields if not item.removed and item.path.lower() == field_path.lower()), None)
+            if not field:
+                errors.append("This field is not in the dataset")
+        dataset_changes, field_changes = {}, {}
+        if dataset:
+            for attribute, index in DATASET_COLUMNS.items():
+                wanted = cells[index]
+                if not wanted or _same(getattr(dataset, attribute), wanted):
+                    continue
+                if attribute in GOVERNANCE and not (steward or admin):
+                    errors.append("You cannot change sensitivity")
+                elif attribute not in GOVERNANCE and not steward:
+                    errors.append("Only a Data Steward can change dataset descriptions")
+                else:
+                    dataset_changes[attribute] = wanted
+            if "sensitivity" in dataset_changes and dataset_changes["sensitivity"] not in SENSITIVITIES:
+                errors.append("Choose a dataset sensitivity from the list")
+            if "time_field_path" in dataset_changes and not any(item.path == dataset_changes["time_field_path"] and item.data_type in ("date", "datetime") for item in dataset.fields):
+                errors.append("Choose a date field from this dataset")
+            if "label" in dataset_changes and len(dataset_changes["label"]) > 300:
+                errors.append("The dataset name is longer than 300 characters")
+            earlier = planned_datasets.get(dataset.id, {})
+            for attribute, value in dataset_changes.items():
+                if attribute in earlier and earlier[attribute] != value:
+                    errors.append("This dataset has a different value on an earlier row")
+            if not errors:
+                planned_datasets[dataset.id] = {**earlier, **dataset_changes}
+        if field:
+            for attribute, index in FIELD_COLUMNS.items():
+                wanted = cells[index]
+                if attribute == "valid_values":
+                    wanted_value = [part.strip() for part in wanted.split(";") if part.strip()] if wanted else None
+                    if wanted_value is None or wanted_value == (field.valid_values or []):
+                        continue
+                    change = wanted_value
+                else:
+                    if not wanted or _same(getattr(field, attribute), wanted):
+                        continue
+                    change = wanted
+                if attribute in GOVERNANCE and not (steward or admin):
+                    errors.append("You cannot change sensitivity")
+                elif attribute not in GOVERNANCE and not steward:
+                    errors.append("Only a Data Steward can change field descriptions")
+                else:
+                    field_changes[attribute] = change
+            if "sensitivity" in field_changes and field_changes["sensitivity"] not in SENSITIVITIES:
+                errors.append("Choose a field sensitivity from the list")
+            if "data_type" in field_changes and field_changes["data_type"] not in FIELD_TYPES:
+                errors.append("Choose a type from the list")
+            if "label" in field_changes and len(field_changes["label"]) > 300:
+                errors.append("The field name is longer than 300 characters")
+            if "unit" in field_changes and len(field_changes["unit"]) > 40:
+                errors.append("The unit is longer than 40 characters")
+        label = " / ".join(part for part in ((dataset.label if dataset else path), (field.label if field else field_path)) if part)
+        found.append({
+            "row": number, "errors": errors,
+            "changes": bool(dataset_changes or field_changes),
+            "values": {"name": label or path, "dataset_id": dataset.id if dataset else None, "field_id": field.id if field else None,
+                       "dataset": dataset_changes, "field": field_changes},
+        })  # fmt: skip
+    return found
+
+
+def apply_technical(db: Session, rows: list[dict]) -> int:
+    saved = 0
+    datasets: dict[str, dict] = {}
+    for row in rows:
+        if row["errors"]:
+            continue
+        values = row["values"]
+        if not values["dataset"] and not values["field"]:
+            continue
+        if values["dataset"]:
+            datasets.setdefault(values["dataset_id"], {}).update(values["dataset"])
+        if values["field"]:
+            item = db.get(Field, values["field_id"])
+            for attribute, value in values["field"].items():
+                setattr(item, attribute, value)
+            item.manual = sorted({*item.manual, *values["field"]})
+        saved += 1
+    for dataset_id, changes in datasets.items():
+        item = db.get(Dataset, dataset_id)
+        for attribute, value in changes.items():
+            setattr(item, attribute, value)
+        item.manual = sorted({*item.manual, *changes})
+    db.flush()
+    return saved

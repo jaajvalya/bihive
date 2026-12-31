@@ -23,7 +23,7 @@ from ..models import (
     UserAccount,
 )
 from ..services import definitions as d
-from .common import Actor, ai_limit, check_version, find, once, page_list, require
+from .common import Actor, ai_limit, check_version, current, find, once, page_list, refuse, require
 
 router = APIRouter(tags=["Meaning"])
 reader = require("glossary.view")
@@ -133,17 +133,22 @@ def create_term(body: TermIn, request: Request, actor: Actor = Depends(suggester
 
 
 @router.get("/terms/export")
-def export_terms(format: Literal["csv", "xlsx"] = "xlsx", template: bool = False, actor: Actor = Depends(reader)):
+def export_terms(format: Literal["csv", "xlsx", "json"] = "xlsx", template: bool = False, actor: Actor = Depends(reader)):
     content = d.export_terms(actor.db, format, template)
-    kind = "text/csv; charset=utf-8" if format == "csv" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     name = "glossary-template" if template else "glossary"
     if not template:
         actor.audit("term.export", object_type="glossary", detail={"format": format})
-    return Response(content, media_type=kind, headers={"Content-Disposition": f'attachment; filename="{name}.{format}"'})
+    return Response(content, media_type=d.SHEET_TYPES[format], headers={"Content-Disposition": f'attachment; filename="{name}.{format}"'})
+
+
+def _term_importer(request: Request, actor: Actor = Depends(current)) -> Actor:
+    if not actor.permissions & {"glossary.edit", "platform.manage"}:
+        refuse(actor.db, actor, request, "glossary.edit")
+    return actor
 
 
 @router.post("/terms/import")
-async def import_terms(file: UploadFile = File(), save: bool = False, actor: Actor = Depends(require("glossary.edit"))):
+async def import_terms(file: UploadFile = File(), save: bool = False, actor: Actor = Depends(_term_importer)):
     """Shows row errors first. With save=true, correct rows become drafts and faulty rows are left out."""
     rows = d.read_import(actor.db, file.filename or "", await file.read(5_000_001))
     created = 0
