@@ -15,7 +15,18 @@ const AGGREGATIONS = [
   ["count_distinct", "Count of different values"], ["avg_over_time", "Average over time"],
 ];
 const SENSITIVITIES = ["public", "internal", "personal", "restricted"];
+const FORMATS = [["csv", "CSV"], ["xlsx", "Excel"], ["json", "JSON"]] as const;
 type Tab = "terms" | "technical" | "approvals";
+
+function Formats({ path, template = false }: { path: string; template?: boolean }) {
+  return (
+    <span className="row" style={{ gap: 8 }}>
+      {FORMATS.map(([format, label]) => (
+        <a key={format} href={`${path}?format=${format}${template ? "&template=true" : ""}`}>{label}</a>
+      ))}
+    </span>
+  );
+}
 
 export function Glossary() {
   const can = useCan();
@@ -44,9 +55,7 @@ function Terms() {
   const [edit, setEdit] = useState<Term | "new" | null>(null);
   const [dialog, setDialog] = useState("");
   const open = params.get("term");
-  const download = (format: string, template = false) => {
-    location.href = `/api/v1/terms/export${query({ format, template })}`;
-  };
+  const mayUpload = can("glossary.edit") || can("platform.manage");
   return (
     <>
       <div className="card filters" style={{ marginBottom: 16 }}>
@@ -54,8 +63,11 @@ function Terms() {
         <Field label="State"><Select value={state} onChange={setState} empty="Any state" options={[{ value: "approved", label: "Approved" }, { value: "draft", label: "Draft" }, { value: "in_review", label: "In review" }]} /></Field>
         <Field label="Type"><Select value={kind} onChange={setKind} empty="Measures and breakdowns" options={[{ value: "measure", label: "Measures" }, { value: "dimension", label: "Breakdowns" }]} /></Field>
         <div className="row push" style={{ minHeight: 40 }}>
-          <button type="button" className="link" onClick={() => download("xlsx")}>Download</button>
-          {can("glossary.edit") && <button type="button" className="btn small" onClick={() => setDialog("import")}>Import</button>}
+          <span className="muted small">Download</span>
+          <Formats path="/api/v1/terms/export" />
+          <span className="muted small">Template</span>
+          <Formats path="/api/v1/terms/export" template />
+          {mayUpload && <button type="button" className="btn small" onClick={() => setDialog("import")}>Upload</button>}
           {can("glossary.edit") && <button type="button" className="btn small" onClick={() => setDialog("suggest")}>Suggest from data</button>}
           {can("glossary.suggest") && <button type="button" className="btn main-action small" onClick={() => setEdit("new")}>New term</button>}
         </div>
@@ -80,7 +92,7 @@ function Terms() {
       </Loaded>
       {open && <TermDrawer itemKey={open} onClose={() => setParams({})} onEdit={(term) => { setEdit(term); setParams({}); }} />}
       {edit && <TermForm start={edit === "new" ? undefined : edit} onClose={() => setEdit(null)} />}
-      {dialog === "import" && <ImportDialog onClose={() => setDialog("")} />}
+      {dialog === "import" && <ImportDialog title="Upload business terms" endpoint="/terms/import" template="/api/v1/terms/export" saved="drafts" reload="terms" onClose={() => setDialog("")} />}
       {dialog === "suggest" && <SuggestDialog onClose={() => setDialog("")} />}
     </>
   );
@@ -248,35 +260,36 @@ function TermForm({ start, onClose }: { start?: Term; onClose: () => void }) {
   );
 }
 
-function ImportDialog({ onClose }: { onClose: () => void }) {
+function ImportDialog({ title, endpoint, template, saved, reload: reloadKey, onClose }: { title: string; endpoint: string; template: string; saved: string; reload: string; onClose: () => void }) {
   const reload = useReload();
   const toast = useToast();
   const { busy, problem, run } = useTask();
-  const [rows, setRows] = useState<{ row: number; values: { name: string }; errors: string[] }[] | null>(null);
+  const [rows, setRows] = useState<{ row: number; changes?: boolean; values: { name: string }; errors: string[] }[] | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const send = (save: boolean) => run(async () => {
     if (!file) return;
     const body = new FormData();
     body.append("file", file);
-    const found = await api.post<{ rows: typeof rows; created: number }>(`/terms/import?save=${save}`, body);
+    const found = await api.post<{ rows: typeof rows; created: number }>(`${endpoint}?save=${save}`, body);
     if (save) {
-      await reload("terms");
-      toast(`${found.created} terms saved as drafts`);
+      await reload(reloadKey, "dataset", "datasets");
+      toast(`${found.created} ${saved} saved`);
       onClose();
     } else setRows(found.rows);
   });
-  const good = rows?.filter((r) => !r.errors.length).length ?? 0;
+  const good = rows?.filter((r) => !r.errors.length && r.changes !== false).length ?? 0;
   return (
-    <Dialog title="Import terms" size="wide" onClose={onClose} foot={<>
-      <a href="/api/v1/terms/export?format=xlsx&template=true">Download the template</a>
+    <Dialog title={title} size="wide" onClose={onClose} foot={<>
       <button type="button" className="btn" disabled={busy || !file} onClick={() => send(false)}>Check the file</button>
-      <button type="button" className="btn main-action" disabled={busy || !rows || !good} onClick={() => send(true)}>Save {good} drafts</button>
+      <button type="button" className="btn main-action" disabled={busy || !rows || !good} onClick={() => send(true)}>Save {good} {saved}</button>
     </>}>
-      <Field label="Excel or CSV file"><input type="file" accept=".xlsx,.csv" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setRows(null); }} /></Field>
+      <p>Download a template, fill it in, then upload the file. CSV, Excel and JSON use the same columns.</p>
+      <div className="row"><span className="muted small">Template</span><Formats path={template} template /></div>
+      <Field label="CSV, Excel or JSON file"><input type="file" accept=".csv,.xlsx,.json,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setRows(null); }} /></Field>
       {rows && (
         <table className="data">
           <thead><tr><th>Row</th><th>Name</th><th>Result</th></tr></thead>
-          <tbody>{rows.map((r) => <tr key={r.row}><td>{r.row}</td><td>{r.values.name}</td><td>{r.errors.length ? r.errors.join(". ") : "Ready"}</td></tr>)}</tbody>
+          <tbody>{rows.map((r) => <tr key={r.row}><td>{r.row}</td><td>{r.values.name}</td><td>{r.errors.length ? r.errors.join(". ") : r.changes === false ? "No change" : "Ready"}</td></tr>)}</tbody>
         </table>
       )}
       {problem && <Problem text={problem} />}
@@ -311,10 +324,22 @@ function Technical() {
   const can = useCan();
   const datasets = useLoad<{ items: Dataset[] }>(["datasets"], "/datasets");
   const [chosen, setChosen] = useState("");
+  const [upload, setUpload] = useState(false);
   const id = chosen || datasets.data?.items[0]?.id || "";
   const detail = useLoad<Dataset>(["dataset", id], `/datasets/${id}`, { enabled: id !== "" });
+  const mayUpload = can("glossary.edit") || can("platform.manage");
   return (
-    <Loaded request={datasets} height={300}>
+    <>
+      <div className="card filters" style={{ marginBottom: 16 }}>
+        <div className="row" style={{ minHeight: 40 }}>
+          <span className="muted small">Download</span>
+          <Formats path="/api/v1/datasets/export" />
+          <span className="muted small">Template</span>
+          <Formats path="/api/v1/datasets/export" template />
+          {mayUpload && <button type="button" className="btn small" onClick={() => setUpload(true)}>Upload</button>}
+        </div>
+      </div>
+      <Loaded request={datasets} height={300}>
       {({ items }) => !items.length ? <Empty title="No datasets yet">A Platform Admin selects datasets on the Connections page.</Empty> : (
         <div className="cols side-list">
           <nav className="card" aria-label="Datasets">
@@ -323,7 +348,9 @@ function Technical() {
           <Loaded request={detail} height={300}>{(data) => <DatasetPanel key={data.id} data={data} editable={can("glossary.edit") || can("platform.manage")} steward={can("glossary.edit")} all={items} />}</Loaded>
         </div>
       )}
-    </Loaded>
+      </Loaded>
+      {upload && <ImportDialog title="Upload technical glossary" endpoint="/datasets/import" template="/api/v1/datasets/export" saved="changes" reload="datasets" onClose={() => setUpload(false)} />}
+    </>
   );
 }
 

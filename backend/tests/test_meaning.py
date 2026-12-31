@@ -1,6 +1,7 @@
 """Glossary, KPIs and KRIs: drafts, approval, versions, import and duplicate checks."""
 
 import io
+import json
 
 import pytest
 from openpyxl import load_workbook
@@ -99,6 +100,56 @@ def test_export_can_be_read_back(steward):
     sheet = load_workbook(io.BytesIO(content)).active
     assert sheet["A1"].value == "Name"
     assert sheet.max_row > 30
+
+
+def test_glossary_templates_are_offered_as_csv_excel_and_json(steward):
+    for path, marker in (("/terms/export", "Name"), ("/datasets/export", "Dataset")):
+        csv_text = steward.call("GET", f"{path}?format=csv&template=true", status=200).content.decode("utf-8-sig")
+        assert csv_text.splitlines()[0].startswith(marker) or marker in csv_text.splitlines()[0]
+        book = load_workbook(io.BytesIO(steward.call("GET", f"{path}?format=xlsx&template=true", status=200).content))
+        assert marker in [cell.value for cell in book.active[1]]
+        payload = json.loads(steward.call("GET", f"{path}?format=json&template=true", status=200).content)
+        assert payload and marker in payload[0]
+
+
+def test_admin_can_import_business_terms_and_a_viewer_cannot(admin, viewer):
+    viewer.call("POST", "/terms/import", status=403, files={"file": ("terms.json", b"[]", "application/json")})
+    rows = [{"Name": "Admin upload hours", "Type": "measure", "Definition": "Hours uploaded by an administrator.", "Domain": "Production",
+             "Owner email": "sam.okafor@example.com", "Synonyms": "", "Examples": "", "Aggregation": "sum", "Unit": "hours"}]  # fmt: skip
+    files = {"file": ("terms.json", json.dumps(rows).encode(), "application/json")}
+    assert admin.call("POST", "/terms/import?save=true", status=200, files=files).json()["created"] == 1
+    assert admin.get("/terms?q=Admin%20upload")["items"][0]["name"] == "Admin upload hours"
+
+
+def test_json_terms_can_be_imported(steward):
+    rows = [{"Name": "Oven hours", "Type": "measure", "Definition": "Hours the oven ran.", "Domain": "Production",
+             "Owner email": "priya.nair@example.com", "Synonyms": ["bake hours"], "Examples": "", "Aggregation": "sum", "Unit": "hours"}]  # fmt: skip
+    files = {"file": ("terms.json", json.dumps(rows).encode(), "application/json")}
+    saved = steward.call("POST", "/terms/import?save=true", status=200, files=files).json()
+    assert saved["created"] == 1
+    assert steward.get("/terms?q=bake")["items"][0]["name"] == "Oven hours"
+
+
+def test_technical_glossary_upload_updates_a_field(steward, viewer, admin):
+    viewer.call("POST", "/datasets/import", status=403, files={"file": ("technical.json", b"[]", "application/json")})
+    row = json.loads(steward.call("GET", "/datasets/export?format=json&template=true", status=200).content)[0]
+    row["Description"] = "Uploaded from the technical glossary"
+    files = {"file": ("technical.json", json.dumps([row]).encode(), "application/json")}
+    checked = steward.call("POST", "/datasets/import", status=200, files=files).json()
+    assert checked["rows"][0]["errors"] == []
+    assert steward.call("POST", "/datasets/import?save=true", status=200, files=files).json()["created"] == 1
+    dataset = next(item for item in steward.get("/datasets")["items"] if item["path"] == row["Dataset"])
+    field = next(item for item in steward.get(f"/datasets/{dataset['id']}")["fields"] if item["path"] == row["Field"])
+    assert field["description"] == "Uploaded from the technical glossary"
+    row["Description"] = field["description"]
+    previous = field["sensitivity"]
+    row["Sensitivity"] = "restricted" if previous != "restricted" else "internal"
+    admin_files = {"file": ("technical.json", json.dumps([row]).encode(), "application/json")}
+    assert admin.call("POST", "/datasets/import?save=true", status=200, files=admin_files).json()["created"] == 1
+    updated = next(item for item in admin.get(f"/datasets/{dataset['id']}")["fields"] if item["path"] == row["Field"])
+    assert updated["sensitivity"] == row["Sensitivity"]
+    row["Sensitivity"] = previous
+    admin.call("POST", "/datasets/import?save=true", status=200, files={"file": ("technical.json", json.dumps([row]).encode(), "application/json")})
 
 
 def test_formula_cells_in_exports_are_text(author):

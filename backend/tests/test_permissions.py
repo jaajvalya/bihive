@@ -14,7 +14,8 @@ UNKNOWN = "00000000-0000-4000-8000-000000000000"
 OPEN = {"/auth/options", "/auth/login", "/auth/callback", "/auth/local", "/auth/demo", "/health"}
 SIGNED_IN = {
     "/auth/logout", "/me", "/me/active", "/me/preview", "/notifications", "/notifications/read",
-    "/exports", "/exports/{item_id}/file", "/datasets", "/datasets/{item_id}", "/fields/{item_id}",
+    "/exports", "/exports/{item_id}/file", "/datasets", "/datasets/import", "/datasets/{item_id}", "/fields/{item_id}",
+    "/terms/import",
 }  # fmt: skip
 
 # Expected access, written out by hand from the specification and not read from the code.

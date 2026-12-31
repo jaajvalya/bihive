@@ -6,6 +6,7 @@ next version, and approving it retires the one before.
 
 import csv
 import io
+import json
 import re
 
 from sqlalchemy import func, or_, select
@@ -479,11 +480,90 @@ def search_terms(db: Session, text: str) -> list[GlossaryTerm]:
 # --- Import and export ------------------------------------------------------
 
 SHEET = ["Name", "Type", "Definition", "Domain", "Owner email", "Synonyms", "Examples", "Aggregation", "Unit"]
+SHEET_TYPES = {"csv": "text/csv; charset=utf-8", "json": "application/json", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
 
 
 def _safe(value) -> str:
     text = str(value or "")
     return "'" + text if text[:1] in "=+-@\t\r" else text
+
+
+def _header_key(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", str(value).lower())
+
+
+def _cell(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, list):
+        return "; ".join(_cell(item) for item in value if _cell(item))
+    return str(value).strip().removeprefix("'")
+
+
+def write_sheet(headers: list[str], rows: list[list], form: str) -> bytes:
+    """Writes a glossary sheet. CSV and Excel cells that look like formulas are stored as text."""
+    if form == "json":
+        payload = [{header: "" if index >= len(row) or row[index] is None else row[index] for index, header in enumerate(headers)} for row in rows]
+        return json.dumps(payload, ensure_ascii=False, indent=2).encode()
+    safe_rows = [[_safe(value) for value in row] for row in rows]
+    if form == "csv":
+        buffer = io.StringIO()
+        csv.writer(buffer).writerows([headers, *safe_rows])
+        return buffer.getvalue().encode("utf-8-sig")
+    from openpyxl import Workbook
+
+    book = Workbook()
+    for row in [headers, *safe_rows]:
+        book.active.append(row)
+    output = io.BytesIO()
+    book.save(output)
+    return output.getvalue()
+
+
+def read_sheet(name: str, content: bytes, headers: list[str], limit: int = 5000) -> list[tuple[int, list[str]]]:
+    """Reads CSV, Excel or JSON into rows that follow the template columns."""
+    if len(content) > 5_000_000:
+        raise Invalid("The file is larger than 5 MB")
+    lowered = name.lower()
+    if lowered.endswith(".json"):
+        try:
+            payload = json.loads(content.decode("utf-8-sig"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise Invalid("This JSON file cannot be read") from error
+        if isinstance(payload, dict):
+            payload = next((payload[key] for key in ("terms", "items", "rows", "fields") if isinstance(payload.get(key), list)), None)
+        if not isinstance(payload, list):
+            raise Invalid("The JSON file must be a list of rows, or an object with a terms or fields list")
+        wanted = {_header_key(header): header for header in headers}
+        found = []
+        for number, item in enumerate(payload, start=1):
+            if not isinstance(item, dict):
+                raise Invalid(f"Row {number} must be an object")
+            values = {wanted[_header_key(key)]: _cell(value) for key, value in item.items() if _header_key(key) in wanted}
+            found.append((number, [values.get(header, "") for header in headers]))
+        rows = found
+    else:
+        if lowered.endswith(".csv"):
+            try:
+                table = list(csv.reader(io.StringIO(content.decode("utf-8-sig"))))
+            except UnicodeDecodeError as error:
+                raise Invalid("Save the file as UTF-8 and try again") from error
+        elif lowered.endswith(".xlsx") and content[:2] == b"PK":
+            from openpyxl import load_workbook
+
+            try:
+                sheet = load_workbook(io.BytesIO(content), read_only=True, data_only=True).active
+                table = [["" if value is None else str(value) for value in row] for row in sheet.iter_rows(values_only=True)]
+            except Exception as error:
+                raise Invalid("This Excel file cannot be read") from error
+        else:
+            raise Invalid("Choose a CSV, Excel (.xlsx) or JSON file")
+        if not table or [_header_key(cell) for cell in table[0][: len(headers)]] != [_header_key(header) for header in headers]:
+            raise Invalid("The first row must match the template: " + ", ".join(headers))
+        rows = [(number, [_cell(cell) for cell in (row + [""] * len(headers))[: len(headers)]]) for number, row in enumerate(table[1:], start=2)]
+    if len(rows) > limit:
+        raise Invalid(f"Import up to {limit:,} rows at a time")
+    return [(number, cells) for number, cells in rows if any(cells)]
 
 
 def export_terms(db: Session, form: str, template: bool = False) -> bytes:
@@ -496,51 +576,15 @@ def export_terms(db: Session, form: str, template: bool = False) -> bytes:
              t.examples, t.aggregation or "", t.unit]
             for t in search_terms(db, "")
         ]  # fmt: skip
-    rows = [[_safe(v) for v in row] for row in rows]
-    if form == "csv":
-        buffer = io.StringIO()
-        csv.writer(buffer).writerows([SHEET, *rows])
-        return buffer.getvalue().encode("utf-8-sig")
-    from openpyxl import Workbook
-
-    book = Workbook()
-    for row in [SHEET, *rows]:
-        book.active.append(row)
-    output = io.BytesIO()
-    book.save(output)
-    return output.getvalue()
+    return write_sheet(SHEET, rows, form)
 
 
 def read_import(db: Session, name: str, content: bytes) -> list[dict]:
     """Checks every row. Nothing is saved here."""
-    if len(content) > 5_000_000:
-        raise Invalid("The file is larger than 5 MB")
-    if name.lower().endswith(".csv"):
-        try:
-            rows = list(csv.reader(io.StringIO(content.decode("utf-8-sig"))))
-        except UnicodeDecodeError as error:
-            raise Invalid("Save the file as UTF-8 and try again") from error
-    elif name.lower().endswith(".xlsx") and content[:2] == b"PK":
-        from openpyxl import load_workbook
-
-        try:
-            sheet = load_workbook(io.BytesIO(content), read_only=True, data_only=True).active
-            rows = [["" if v is None else str(v) for v in row] for row in sheet.iter_rows(values_only=True)]
-        except Exception as error:
-            raise Invalid("This Excel file cannot be read") from error
-    else:
-        raise Invalid("Choose an Excel (.xlsx) or CSV file")
-    if not rows or [c.strip().lower() for c in rows[0][: len(SHEET)]] != [c.lower() for c in SHEET]:
-        raise Invalid("The first row must match the template: " + ", ".join(SHEET))
-    if len(rows) > 5001:
-        raise Invalid("Import up to 5,000 terms at a time")
     people = {u.email.lower(): u.id for u in db.scalars(select(UserAccount))}
     taken = set(db.scalars(select(GlossaryTerm.slug))) | set(db.scalars(select(Indicator.slug)))
     found = []
-    for number, row in enumerate(rows[1:], start=2):
-        cells = [c.strip().removeprefix("'") for c in (row + [""] * len(SHEET))[: len(SHEET)]]
-        if not any(cells):
-            continue
+    for number, cells in read_sheet(name, content, SHEET):
         name_, kind, definition, domain, owner, synonyms, examples, aggregation, unit = cells
         values = {
             "name": name_, "kind": kind.lower() or "measure", "definition": definition, "domain": domain,
