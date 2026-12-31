@@ -220,6 +220,19 @@ def test_currency_is_never_relabelled_for_one_person(author, admin):
 # --- Ad hoc reports ---------------------------------------------------------
 
 
+def test_ask_aura_answers_from_a_governed_query(viewer, plant_viewer, auditor):
+    auditor.call("POST", "/aura", {"text": "scrap rate"}, status=403)
+    unclear = viewer.post("/aura", {"text": "how are we doing"})
+    assert "could not tell" in unclear["reply"].lower()
+    answer = viewer.post("/aura", {"text": "What is scrap rate by plant for the last 6 months"})
+    assert answer["form"]["measures"] == ["scrap_rate"]
+    assert "scrap rate" in answer["reply"].lower()
+    assert "%" in answer["reply"]
+    assert answer["table"]["rows"]
+    limited = plant_viewer.post("/aura", {"text": "scrap rate by plant for the last 6 months"})
+    assert {row["plant"] for row in limited["table"]["rows"]} == {"Plant B"}
+
+
 def test_free_text_fills_the_form(viewer):
     read = viewer.post("/reports/read", {"text": "Scrap rate by plant for the last 6 months"})
     assert read["form"]["measures"] == ["scrap_rate"]

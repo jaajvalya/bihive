@@ -6,8 +6,10 @@ import { api, session } from "./lib/api";
 import { initials, when } from "./lib/format";
 import { MeContext, useCan, useLoad, useMe } from "./lib/hooks";
 import type { Me } from "./lib/types";
+import { AskAura } from "./AskAura";
 import { Home } from "./pages/Home";
 import { Login } from "./pages/Login";
+import { Icon, type IconName } from "./ui/icons";
 import { Bones, Dialog, Empty, Popover, Problem, useToast } from "./ui/ui";
 
 // Screens load when they are first opened, so sign-in and Home stay fast.
@@ -28,18 +30,20 @@ const ConnectionPage = page(() => import("./pages/ConnectionPage"), "ConnectionP
 const Admin = page(() => import("./pages/Admin"), "Admin");
 const Logs = page(() => import("./pages/Logs"), "Logs");
 
-const NAV: [string, string, string][] = [
-  ["/", "Home", "dashboards.view"],
-  ["/dashboards", "Dashboards", "dashboards.view"],
-  ["/recommendations", "Recommendations", "recommendations.use"],
-  ["/indicators", "KPIs and KRIs", "glossary.view"],
-  ["/glossary", "Glossary", "glossary.view"],
-  ["/reports", "Ad hoc reports", "reports.request"],
-  ["/instructions", "Instructions", "instructions.use"],
-  ["/downloads", "Downloads", "exports.create"],
-  ["/connections", "Connections", "platform.manage"],
-  ["/admin", "Admin", "platform.manage"],
-  ["/logs", "Logs", "logs.read"],
+const NAV: [string, string, string, IconName][] = [
+  ["/", "Home", "dashboards.view", "home"],
+  ["/dashboards", "Dashboards", "dashboards.view", "dashboard"],
+  ["/recommendations", "Recommendations", "recommendations.use", "bulb"],
+  ["/indicators", "KPIs and KRIs", "glossary.view", "activity"],
+  ["/glossary", "Glossary", "glossary.view", "book"],
+  ["/reports", "Ad hoc reports", "reports.request", "report"],
+  ["/instructions", "Instructions", "instructions.use", "sliders"],
+  ["/downloads", "Downloads", "exports.create", "download"],
+];
+const PLATFORM: [string, string, string, IconName][] = [
+  ["/connections", "Connections", "platform.manage", "plug"],
+  ["/admin", "Admin", "platform.manage", "users"],
+  ["/logs", "Logs", "logs.read", "list"],
 ];
 
 function Allow({ need, children }: { need: string; children: ReactNode }) {
@@ -104,30 +108,54 @@ function Shell() {
   if (me.error && !me.data) return <main className="login"><Problem text="BIHive could not be loaded." retry={() => me.refetch()} /></main>;
   if (!me.data) return <main className="login"><Bones height={80} /></main>;
   const data = me.data;
+  const item = ([to, name, , icon]: [string, string, string, IconName]) => (
+    <NavLink key={to} to={to} end={to === "/"}>
+      <Icon name={icon} />
+      <span>{name}</span>
+    </NavLink>
+  );
+  const platform = PLATFORM.filter(([, , need]) => data.permissions.includes(need));
   return (
     <MeContext.Provider value={data}>
       <a className="skip" href="#main" onClick={() => main.current?.focus()}>Skip to content</a>
       <div className="shell">
         <aside className="side">
           <Link to="/" className="brand" aria-label="BIHive home">
-            <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 3.5h14L31 16l-8 12.5H9L1 16z" fill="#1462D9" /></svg>
-            BIHive
+            <img className="brand-logo" src="/bihive-logo-header.png" alt="BIHive" />
           </Link>
           <nav aria-label="Main">
-            {NAV.filter(([, , need]) => data.permissions.includes(need)).map(([to, name]) => <NavLink key={to} to={to} end={to === "/"}>{name}</NavLink>)}
+            {NAV.filter(([, , need]) => data.permissions.includes(need)).map(item)}
+            {platform.length > 0 && <div className="nav-platform">{platform.map(item)}</div>}
           </nav>
           <div className="side-foot">{data.settings.logo_text}</div>
         </aside>
-        <div>
+        <div className="workspace">
           <Top />
           {data.preview && <PreviewBanner />}
+          <Crumbs />
           <main id="main" className="main" tabIndex={-1} ref={main} style={{ outline: "none" }}>
             <Suspense fallback={<Bones height={300} />}><Outlet /></Suspense>
           </main>
         </div>
       </div>
+      {data.permissions.includes("reports.request") && <AskAura />}
       <IdleWarning minutes={data.settings.session_idle_minutes} />
     </MeContext.Provider>
+  );
+}
+
+function Crumbs() {
+  const place = useLocation();
+  const pages = [...NAV, ...PLATFORM];
+  const current = pages.find(([to]) => to !== "/" && (place.pathname === to || place.pathname.startsWith(`${to}/`)));
+  if (!current) return null;
+  return (
+    <nav className="crumbs-bar" aria-label="Breadcrumb">
+      <ol>
+        <li><Link to="/">Home</Link></li>
+        <li><span aria-current="page">{current[1]}</span></li>
+      </ol>
+    </nav>
   );
 }
 
@@ -161,23 +189,30 @@ function Top() {
   };
   return (
     <header className="top">
-      {can("dashboards.view") && <Search />}
-      <div className="right">
-        {me.sample_data && <span className="muted" title="These numbers are invented. No Rheem system is connected.">Sample data</span>}
-        <Notices />
-        <Popover label="?" className="round" name="Help" right>
-          {(close) => <Help close={close} />}
-        </Popover>
-        <Popover label={initials(me.name)} className="round me" name={`Account of ${me.name}`} right>
-          {() => (
-            <div style={{ padding: 8, minWidth: 220 }}>
-              <div className="strong">{me.name}</div>
-              <div className="muted small">{me.email}</div>
-              <div className="muted small" style={{ margin: "6px 0 10px" }}>{me.roles.join(", ")}</div>
-              <button type="button" className="btn small block" onClick={leave}>Sign out</button>
-            </div>
-          )}
-        </Popover>
+      <div className="top-rest">
+        {can("dashboards.view") && <Search />}
+        <div className="right">
+          <Notices />
+          <Popover label="?" className="round" name="Help" right>
+            {(close) => <Help close={close} />}
+          </Popover>
+          <Popover
+            right
+            className="account-chip"
+            name={`Account of ${me.name}`}
+            label={<><span className="account-avatar" aria-hidden="true">{initials(me.name)}</span><span className="account-name">{me.name}</span><span className="account-role">{me.roles[0]}</span></>}
+          >
+            {() => (
+              <div style={{ padding: 8, minWidth: 220 }}>
+                <div className="strong">{me.name}</div>
+                <div className="muted small">{me.email}</div>
+                <div className="muted small" style={{ margin: "6px 0 10px" }}>{me.roles.join(", ")}</div>
+                <button type="button" className="btn small block" onClick={leave}>Sign out</button>
+              </div>
+            )}
+          </Popover>
+          <img className="acl-logo" src="/acl-digital-logo-header.png" alt="ACL Digital" />
+        </div>
       </div>
     </header>
   );
@@ -204,11 +239,22 @@ function Search() {
   const [text, setText] = useState("");
   const [wanted, setWanted] = useState("");
   const [index, setIndex] = useState(-1);
+  const box = useRef<HTMLInputElement>(null);
   const go = useNavigate();
   useEffect(() => {
     const timer = setTimeout(() => setWanted(text.trim()), 220);
     return () => clearTimeout(timer);
   }, [text]);
+  useEffect(() => {
+    const jump = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        box.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", jump);
+    return () => window.removeEventListener("keydown", jump);
+  }, []);
   const found = useLoad<{ items: Hit[] }>(["search", wanted], `/search?q=${encodeURIComponent(wanted)}`, { enabled: wanted.length > 1 });
   const items = wanted.length > 1 ? found.data?.items ?? [] : [];
   const open = (hit: Hit | undefined) => {
@@ -219,7 +265,9 @@ function Search() {
   };
   return (
     <div className="search" role="search">
+      <Icon name="search" />
       <input
+        ref={box}
         type="search" value={text} placeholder="Search dashboards, KPIs and terms" aria-label="Search dashboards, KPIs and terms"
         role="combobox" aria-expanded={wanted.length > 1} aria-controls="search-results" aria-activedescendant={index >= 0 ? `hit-${index}` : undefined}
         onChange={(e) => { setText(e.target.value); setIndex(-1); }}
@@ -231,6 +279,7 @@ function Search() {
           if (e.key === "Escape") { setText(""); setWanted(""); }
         }}
       />
+      <kbd className="kbd-hint">⌘K</kbd>
       {wanted.length > 1 && found.data && (
         <div className="pop" id="search-results" role="listbox" style={{ width: "100%" }}>
           {items.map((hit, i) => (

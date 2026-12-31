@@ -26,7 +26,7 @@ from ..security.sessions import COOKIE, load_session
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 # Reads that use POST because they carry a plan. They stay available while previewing as someone else.
-READ_POSTS = ("/api/v1/queries", "/api/v1/me/preview", "/api/v1/auth/logout", "/api/v1/me/active")
+READ_POSTS = ("/api/v1/queries", "/api/v1/aura", "/api/v1/me/preview", "/api/v1/auth/logout", "/api/v1/me/active")
 
 
 @dataclass
