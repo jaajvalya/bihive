@@ -323,6 +323,18 @@ def test_databricks_checks_name_the_step_that_failed():
     assert "CAN USE" in failed["next_step"]
 
 
+def test_token_usage_can_be_filtered_and_is_closed_to_viewers(admin, auditor, viewer):
+    viewer.get("/token-usage", status=403)
+    data = admin.get("/token-usage?period=30&grain=day&slice=feature")
+    assert data["totals"]["tokens"] > 0
+    assert data["trend"] and data["breakdown"]
+    feature = data["breakdown"][0]["name"]
+    sliced = admin.get(f"/token-usage?period=30&grain=week&slice=model&feature={feature}")
+    assert sliced["totals"]["calls"] <= data["totals"]["calls"]
+    assert all(row["series"] for row in sliced["trend"])
+    assert auditor.get("/token-usage?period=7")["totals"]["calls"] >= 0
+
+
 def test_connection_secret_is_not_in_the_database(db: Session):
     from bihive.services.sources import save_secret
 

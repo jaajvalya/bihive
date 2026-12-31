@@ -1,10 +1,13 @@
+import { lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
 
 import { formatValue, when } from "../lib/format";
 import { useCan, useLoad, useMe } from "../lib/hooks";
 import type { BoardSummary, Indicator, Report } from "../lib/types";
 import { StateBadge, StatusBadge } from "../ui/status";
-import { Empty, Loaded, PageHead } from "../ui/ui";
+import { Bones, Empty, Loaded, PageHead } from "../ui/ui";
+
+const TokenUsage = lazy(async () => ({ default: (await import("./TokenUsage")).TokenUsage }));
 
 interface HomeData {
   dashboards: BoardSummary[];
@@ -72,6 +75,7 @@ export function Home() {
           )}
         </div>
       </div>
+      {can("logs.read") && <Suspense fallback={<Bones height={280} />}><TokenUsage /></Suspense>}
     </>
   );
 }

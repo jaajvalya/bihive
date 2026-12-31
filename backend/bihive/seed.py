@@ -5,7 +5,8 @@ command prepares a production database.
 """
 
 import logging
-from datetime import timedelta
+import random
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy import select
@@ -17,6 +18,7 @@ from .db import new_id, session_scope, utcnow
 from .engine.resolve import Catalog
 from .models import (
     AccessPolicy,
+    AiCall,
     Connection,
     DashboardShare,
     Dataset,
@@ -158,6 +160,8 @@ def prepare_local() -> None:
         if get_settings().sample_data and not db.scalar(select(UserAccount.id).limit(1)):
             log.info("Adding sample people, sources, definitions and dashboards")
             seed_sample(db)
+        if get_settings().sample_data:
+            seed_token_history(db)
 
 
 def seed_sample(db: Session) -> None:
@@ -328,6 +332,44 @@ def _dashboards(db: Session, owner: UserAccount, people: dict[str, UserAccount])
         if name == "Plant performance":
             for person in ("Daniel Reed", "Grace Lin", "Maya Torres"):
                 db.add(Favourite(user_id=people[person].id, dashboard_id=board.id))
+
+
+def seed_token_history(db: Session) -> None:
+    """Adds sample model usage when the workspace has no recorded tokens yet.
+
+    Built-in rules do not use tokens, so a fresh sample workspace would otherwise have an empty trend.
+    """
+    if db.scalar(select(AiCall.id).where(AiCall.tokens_in + AiCall.tokens_out > 0).limit(1)):
+        return
+    people = list(db.scalars(select(UserAccount).where(UserAccount.email != "elena.petrov@example.com")))
+    if not people:
+        return
+    rng = random.Random(7)
+    features = [("aura", 900, 280), ("insights", 1400, 420), ("recommendations", 700, 180), ("instructions", 600, 160), ("adhoc", 800, 240), ("definitions", 500, 120)]
+    models = [("gpt-4.1-mini", 0.4), ("gpt-4.1", 1.0)]
+    now = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    for day in range(89, -1, -1):
+        when = now - timedelta(days=day)
+        calls = 3 + (day % 5) + (2 if when.weekday() < 5 else 0)
+        for _ in range(calls):
+            person = rng.choice(people)
+            feature, base_in, base_out = rng.choice(features)
+            model, weight = rng.choice(models)
+            growth = 1 + (89 - day) / 180
+            tokens_in = int(base_in * weight * growth * rng.uniform(0.75, 1.25))
+            tokens_out = int(base_out * weight * growth * rng.uniform(0.7, 1.3))
+            outcome = "success" if rng.random() > 0.08 else rng.choice(["invalid answer 1", "error"])
+            if outcome != "success":
+                tokens_out = int(tokens_out * 0.2)
+            cost = (tokens_in * 2.5 + tokens_out * 10.0) / 1e6
+            db.add(AiCall(
+                at=when.replace(hour=rng.randint(7, 18), minute=rng.randint(0, 59)),
+                user_id=person.id, user_name=person.email, feature=feature, model=model, prompt_version="sample",
+                tokens_in=tokens_in, tokens_out=tokens_out, cost_usd=round(cost, 6), duration_ms=rng.randint(400, 2800),
+                outcome=outcome, correlation_id=new_id(),
+            ))
+    db.flush()
+    log.info("Added sample token usage for the home dashboard")
 
 
 def main() -> None:

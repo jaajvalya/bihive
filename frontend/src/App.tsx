@@ -38,7 +38,6 @@ const NAV: [string, string, string, IconName][] = [
   ["/glossary", "Glossary", "glossary.view", "book"],
   ["/reports", "Ad hoc reports", "reports.request", "report"],
   ["/instructions", "Instructions", "instructions.use", "sliders"],
-  ["/downloads", "Downloads", "exports.create", "download"],
 ];
 const PLATFORM: [string, string, string, IconName][] = [
   ["/connections", "Connections", "platform.manage", "plug"],
@@ -146,7 +145,7 @@ function Shell() {
 
 function Crumbs() {
   const place = useLocation();
-  const pages = [...NAV, ...PLATFORM];
+  const pages = [...NAV, ...PLATFORM, ["/downloads", "Downloads", "exports.create", "download"] as [string, string, string, IconName]];
   const current = pages.find(([to]) => to !== "/" && (place.pathname === to || place.pathname.startsWith(`${to}/`)));
   if (!current) return null;
   return (

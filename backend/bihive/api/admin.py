@@ -356,6 +356,114 @@ def change_settings(body: dict, actor: Actor = Depends(admin)):
     return all_settings(actor.db)
 
 
+def _window(period: str) -> tuple[datetime, datetime, datetime]:
+    until = datetime.now(UTC)
+    if period == "month":
+        since = until.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    else:
+        since = until - timedelta(days=int(period))
+    return since, until, since - (until - since)
+
+
+def _bucket(at: datetime, grain: str) -> str:
+    day = at.astimezone(UTC).date()
+    if grain == "week":
+        day = day - timedelta(days=day.weekday())
+    elif grain == "month":
+        day = day.replace(day=1)
+    return day.isoformat()
+
+
+def _periods(since: datetime, until: datetime, grain: str) -> list[str]:
+    found, cursor = [], since.astimezone(UTC).date()
+    end = until.astimezone(UTC).date()
+    if grain == "week":
+        cursor = cursor - timedelta(days=cursor.weekday())
+    elif grain == "month":
+        cursor = cursor.replace(day=1)
+    while cursor <= end:
+        found.append(cursor.isoformat())
+        if grain == "day":
+            cursor += timedelta(days=1)
+        elif grain == "week":
+            cursor += timedelta(days=7)
+        else:
+            cursor = (cursor.replace(day=28) + timedelta(days=4)).replace(day=1)
+    return found
+
+
+def _totals(rows: list[AiCall]) -> dict:
+    return {
+        "calls": len(rows),
+        "tokens_in": sum(row.tokens_in for row in rows),
+        "tokens_out": sum(row.tokens_out for row in rows),
+        "tokens": sum(row.tokens_in + row.tokens_out for row in rows),
+        "cost_usd": round(sum(row.cost_usd for row in rows), 4),
+    }
+
+
+@router.get("/token-usage")
+def token_usage(
+    period: Literal["7", "30", "90", "month"] = "30",
+    grain: Literal["day", "week", "month"] = "day",
+    slice: Literal["feature", "model", "person", "outcome"] = "feature",
+    feature: str = "",
+    model: str = "",
+    person: str = "",
+    outcome: str = "",
+    actor: Actor = Depends(require("logs.read")),
+):
+    """Token use and its trend, with the filters used by the Home dashboard."""
+    since, until, previous_since = _window(period)
+    chosen = {"feature": feature, "model": model, "person": person, "outcome": outcome}
+    window = list(actor.db.scalars(select(AiCall).where(AiCall.at >= previous_since, AiCall.at <= until)))
+    current = [row for row in window if since <= row.at <= until]
+    earlier = [row for row in window if previous_since <= row.at < since]
+    options = {
+        "features": sorted({row.feature for row in current}),
+        "models": sorted({row.model for row in current}),
+        "people": sorted({row.user_name for row in current if row.user_name}),
+        "outcomes": sorted({row.outcome for row in current}),
+    }
+
+    def keep(row: AiCall) -> bool:
+        return all(not value or getattr(row, "user_name" if name == "person" else name) == value for name, value in chosen.items())
+
+    current, earlier = [row for row in current if keep(row)], [row for row in earlier if keep(row)]
+    periods = _periods(since, until, grain)
+    trend: dict[tuple[str, str], dict] = {}
+    breakdown: dict[str, dict] = {}
+    for row in current:
+        name = getattr(row, "user_name" if slice == "person" else slice) or "Not set"
+        key = (_bucket(row.at, grain), name)
+        point = trend.setdefault(key, {"period": key[0], "series": name, "calls": 0, "tokens_in": 0, "tokens_out": 0, "tokens": 0, "cost_usd": 0.0})
+        point["calls"] += 1
+        point["tokens_in"] += row.tokens_in
+        point["tokens_out"] += row.tokens_out
+        point["tokens"] += row.tokens_in + row.tokens_out
+        point["cost_usd"] += row.cost_usd
+        item = breakdown.setdefault(name, {"name": name, "calls": 0, "tokens_in": 0, "tokens_out": 0, "tokens": 0, "cost_usd": 0.0})
+        item["calls"] += 1
+        item["tokens_in"] += row.tokens_in
+        item["tokens_out"] += row.tokens_out
+        item["tokens"] += row.tokens_in + row.tokens_out
+        item["cost_usd"] += row.cost_usd
+    series = sorted({name for _, name in trend})
+    filled = []
+    for period_key in periods:
+        for name in series or ["All"]:
+            point = trend.get((period_key, name), {"period": period_key, "series": name, "calls": 0, "tokens_in": 0, "tokens_out": 0, "tokens": 0, "cost_usd": 0.0})
+            point["cost_usd"] = round(point["cost_usd"], 4)
+            filled.append(point)
+    rows = sorted(breakdown.values(), key=lambda item: item["tokens"], reverse=True)
+    for item in rows:
+        item["cost_usd"] = round(item["cost_usd"], 4)
+    return {
+        "since": since, "until": until, "period": period, "grain": grain, "slice": slice, "filters": chosen, "options": options,
+        "totals": _totals(current), "previous": _totals(earlier), "trend": filled, "breakdown": rows,
+    }
+
+
 @router.get("/ai-usage")
 def ai_usage(actor: Actor = Depends(admin)):
     values = all_settings(actor.db)
