@@ -34,9 +34,7 @@ export function Login() {
   return (
     <main className="login">
       <div className="card stack">
-        <div className="brand" style={{ padding: 0 }}>
-          <img className="brand-logo" src="/bihive-logo.png" alt="BIHive" />
-        </div>
+        <img className="brand-logo" src="/bihive-logo.png" alt="BIHive" />
         <h1 style={{ fontSize: 20 }}>Sign in</h1>
         {reason && <div className="note" role="status">{reason}</div>}
         {problem && <Problem text={problem} />}
@@ -69,6 +67,9 @@ export function Login() {
           )}
         </Loaded>
       </div>
+      <footer className="login-foot">
+        <img src="/acl-digital-logo.png" alt="ACL Digital" />
+      </footer>
     </main>
   );
 }
